@@ -1,4 +1,4 @@
-name: Build LUX PRO
+name: Build White Lite
 
 on:
   workflow_dispatch:
@@ -23,6 +23,169 @@ jobs:
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
+
+      - name: White Lite Customization
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("V2rayNG/app/src/main")
+          res = root / "res"
+          src = root / "java/com/v2ray/ang"
+
+          # APP NAME
+          for p in res.glob("values*/strings.xml"):
+              s = p.read_text()
+              s = re.sub(
+                  r'(<string name="app_name"[^>]*>).*?(</string>)',
+                  r'\g<1>White Lite\g<2>',
+                  s
+              )
+              s = s.replace(
+                  "v2rayNG service",
+                  "White Lite service"
+              )
+              p.write_text(s)
+
+          # WHITE LITE LOGO
+          logo = res / "drawable/white_lite_logo.xml"
+          logo.write_text('''<vector
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#10141B"
+                  android:pathData="M26,0 H82 Q108,0 108,26 V82 Q108,108 82,108 H26 Q0,108 0,82 V26 Q0,0 26,0 Z"/>
+              <path
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="9"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M20,32 L34,77 L54,46 L74,77 L88,32"/>
+              <path
+                  android:fillColor="#22C55E"
+                  android:pathData="M79,22 A5,5 0,1 0,89 22 A5,5 0,1 0,79 22 Z"/>
+          </vector>''')
+
+          manifest = root / "AndroidManifest.xml"
+          s = manifest.read_text()
+          s = s.replace(
+              "@mipmap/ic_launcher_round",
+              "@drawable/white_lite_logo"
+          ).replace(
+              "@mipmap/ic_launcher",
+              "@drawable/white_lite_logo"
+          )
+          manifest.write_text(s)
+
+          # DEFAULT PROBE INTERVAL
+          config = src / "AppConfig.kt"
+          s = config.read_text()
+          s, count = re.subn(
+              r'(OBSERVATORY_LEAST_PING_INTERVAL\s*=\s*)"[^"]+"',
+              r'\g<1>"10s"',
+              s
+          )
+          assert count == 1, "Probe setting not found"
+          config.write_text(s)
+
+          # AUTOMATIC SMART PROFILE
+          settings = src / "handler/SettingsManager.kt"
+          s = settings.read_text()
+
+          auto = '''
+              val whiteLiteGuid = "57484954454c4954454155544f30303100"
+              if (MmkvManager.decodeServerConfig(whiteLiteGuid) == null) {
+                  val autoProfile = com.v2ray.ang.dto.entities.ProfileItem(
+                      configType = EConfigType.POLICYGROUP,
+                      subscriptionId = AppConfig.DEFAULT_SUBSCRIPTION_ID,
+                      remarks = "WHITE LITE AUTO",
+                      policyGroupType = "leastPing",
+                      policyGroupSubscriptionId = "",
+                      policyGroupFilter = ""
+                  )
+                  val guid = MmkvManager.encodeServerConfig(
+                      whiteLiteGuid, autoProfile
+                  )
+                  MmkvManager.setSelectServer(guid)
+              }
+          '''
+
+          marker = "migrateProxyChainProfileList()"
+          assert marker in s, "Settings initialization not found"
+          s = s.replace(marker, marker + "\n" + auto, 1)
+          settings.write_text(s)
+
+          # WHITE LITE UI THEME
+          activity = src / "ui/mobile/main/MainActivity.kt"
+          s = activity.read_text()
+
+          theme = activity.parent / "WhiteLiteTheme.kt"
+          theme.write_text('''
+          package com.v2ray.ang.ui.mobile.main
+
+          import androidx.compose.runtime.Composable
+          import androidx.compose.foundation.isSystemInDarkTheme
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.lightColorScheme
+          import androidx.compose.material3.darkColorScheme
+          import androidx.compose.material3.Shapes
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.unit.dp
+
+          @Composable
+          fun WhiteLiteTheme(content: @Composable () -> Unit) {
+              val light = lightColorScheme(
+                  primary = Color(0xFF10141B),
+                  onPrimary = Color.White,
+                  primaryContainer = Color(0xFFE5E7EB),
+                  onPrimaryContainer = Color(0xFF10141B),
+                  secondary = Color(0xFF15803D),
+                  background = Color.White,
+                  surface = Color.White,
+                  onSurface = Color(0xFF10141B),
+                  surfaceVariant = Color(0xFFF3F4F6)
+              )
+
+              val dark = darkColorScheme(
+                  primary = Color.White,
+                  onPrimary = Color(0xFF10141B),
+                  primaryContainer = Color(0xFF252A33),
+                  onPrimaryContainer = Color.White,
+                  secondary = Color(0xFF4ADE80),
+                  background = Color(0xFF090B10),
+                  surface = Color(0xFF10141B),
+                  onSurface = Color.White,
+                  surfaceVariant = Color(0xFF20242C)
+              )
+
+              MaterialTheme(
+                  colorScheme = if (isSystemInDarkTheme()) dark else light,
+                  shapes = Shapes(
+                      small = RoundedCornerShape(12.dp),
+                      medium = RoundedCornerShape(18.dp),
+                      large = RoundedCornerShape(24.dp)
+                  ),
+                  content = content
+              )
+          }
+          ''')
+
+          s, count = re.subn(
+              r'override fun ScreenContent\(\)\s*\{',
+              'override fun ScreenContent() = WhiteLiteTheme {',
+              s,
+              count=1
+          )
+          assert count == 1, "Main screen not found"
+          activity.write_text(s)
+
+          print("WHITE LITE CUSTOMIZATION COMPLETE")
+          PY
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -60,7 +223,7 @@ jobs:
           fileName: 'libv2ray.aar'
           out-file-path: V2rayNG/app/libs/
 
-      - name: Build Debug APK
+      - name: Build White Lite APK
         working-directory: V2rayNG
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -69,10 +232,10 @@ jobs:
             -PNDK_VERSION="$NDK_VERSION" \
             --stacktrace --no-daemon
 
-      - name: Upload LUX PRO APK
+      - name: Upload White Lite APK
         uses: actions/upload-artifact@v7
         with:
-          name: LUX-PRO-TEST
+          name: WHITE-LITE-V1
           path: V2rayNG/app/build/outputs/apk/fdroid/debug/*.apk
           if-no-files-found: error
           retention-days: 7
